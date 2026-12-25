@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import uuid
 from collections.abc import Generator
 from pathlib import Path
 
@@ -19,13 +20,14 @@ DEFAULT_TEST_DB_URL = (
     "postgresql+psycopg://inventory_user:test_password@localhost:5433/inventory_test_db"
 )
 
-# Ensure Settings always sees a valid DATABASE_URL during unit test imports.
 os.environ.setdefault("DATABASE_URL", os.getenv("TEST_DATABASE_URL", DEFAULT_TEST_DB_URL))
 os.environ.setdefault("REDIS_URL", os.getenv("TEST_REDIS_URL", "redis://localhost:6379/1"))
 os.environ.setdefault(
     "CELERY_BROKER_URL",
     os.getenv("TEST_CELERY_BROKER_URL", os.getenv("TEST_REDIS_URL", "redis://localhost:6379/1")),
 )
+os.environ.setdefault("RATE_LIMIT_ENABLED", "false")
+os.environ.setdefault("CACHE_ENABLED", "false")
 
 
 def _get_test_database_url() -> str:
@@ -61,7 +63,6 @@ def migrated_engine(test_database_url: str):
 
 @pytest.fixture(scope="session")
 def session_factory(migrated_engine) -> sessionmaker[Session]:
-    """Return a sessionmaker bound to the migrated PostgreSQL test database."""
     return sessionmaker(
         bind=migrated_engine,
         autocommit=False,
@@ -73,9 +74,11 @@ def session_factory(migrated_engine) -> sessionmaker[Session]:
 
 @pytest.fixture(autouse=True)
 def clean_database(request: pytest.FixtureRequest) -> Generator[None, None, None]:
-    """Truncate all tables before each integration/concurrency/e2e test."""
+    """Truncate all tables before each integration/concurrency/e2e/security DB test."""
     path_str = str(request.node.fspath)
-    needs_db = "integration" in path_str or "e2e" in path_str
+    needs_db = any(
+        marker in path_str for marker in ("integration", "concurrency", "e2e")
+    )
     if not needs_db:
         yield
         return
@@ -83,14 +86,18 @@ def clean_database(request: pytest.FixtureRequest) -> Generator[None, None, None
     engine = request.getfixturevalue("migrated_engine")
     with engine.begin() as conn:
         conn.execute(
-            text("TRUNCATE TABLE reservations, orders, inventory RESTART IDENTITY CASCADE")
+            text(
+                "TRUNCATE TABLE outbox_events, notifications, audit_logs, "
+                "idempotency_records, inventory_transactions, order_items, "
+                "refresh_tokens, reservations, orders, inventory, "
+                "suppliers, categories, users RESTART IDENTITY CASCADE"
+            )
         )
     yield
 
 
 @pytest.fixture
 def db_session(session_factory: sessionmaker[Session]) -> Generator[Session, None, None]:
-    """Yield an isolated SQLAlchemy session for direct service/repository tests."""
     session = session_factory()
     try:
         yield session
@@ -99,11 +106,55 @@ def db_session(session_factory: sessionmaker[Session]) -> Generator[Session, Non
         session.close()
 
 
+def _create_user_and_headers(session_factory: sessionmaker[Session], role: str) -> dict[str, str]:
+    from app.models.user import User
+    from app.security.authentication import create_access_token
+    from app.security.password_hashing import hash_password
+
+    session = session_factory()
+    try:
+        user = User(
+            full_name=f"Test {role.title()}",
+            email=f"{role.lower()}-{uuid.uuid4().hex[:8]}@example.test",
+            password_hash=hash_password("TestPass123!"),
+            role=role,
+            preferred_language="en",
+            is_active=True,
+        )
+        session.add(user)
+        session.commit()
+        token, _ = create_access_token(user_id=user.id, role=user.role, email=user.email)
+        return {"Authorization": f"Bearer {token}"}
+    finally:
+        session.close()
+
+
 @pytest.fixture
-def client(migrated_engine) -> Generator[TestClient, None, None]:
-    """Yield a FastAPI TestClient wired to the migrated PostgreSQL test database."""
+def client(migrated_engine, session_factory: sessionmaker[Session]) -> Generator[TestClient, None, None]:
+    """Authenticated ADMIN TestClient preserving backward compatibility for baseline tests."""
     from app.main import create_app
 
     app = create_app()
-    with TestClient(app) as test_client:
+    headers = _create_user_and_headers(session_factory, "ADMIN")
+    with TestClient(app, headers=headers) as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def anon_client(migrated_engine) -> Generator[TestClient, None, None]:
+    """Unauthenticated TestClient for auth and RBAC verification."""
+    from app.main import create_app
+
+    with TestClient(create_app()) as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def staff_client(
+    migrated_engine, session_factory: sessionmaker[Session]
+) -> Generator[TestClient, None, None]:
+    from app.main import create_app
+
+    headers = _create_user_and_headers(session_factory, "STAFF")
+    with TestClient(create_app(), headers=headers) as test_client:
         yield test_client
