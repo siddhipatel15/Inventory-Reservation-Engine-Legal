@@ -1,0 +1,42 @@
+groups:
+  - name: inventory_reservation_engine
+    rules:
+      - alert: ApiInstanceDown
+        expr: up{job="inventory-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Inventory API instance is unreachable"
+
+      - alert: HighServerErrorRate
+        expr: sum(rate(ire_http_requests_total{status_code=~"5.."}[5m])) / clamp_min(sum(rate(ire_http_requests_total[5m])), 0.001) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "HTTP 5xx error rate exceeds 5%"
+
+      - alert: OutboxBacklogGrowing
+        expr: ire_outbox_backlog_count > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Transactional outbox backlog exceeds 100 unpublished events"
+
+      - alert: ReconciliationDiscrepancyDetected
+        expr: ire_reconciliation_discrepancies_count > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Inventory reconciliation detected balance discrepancies"
+
+      - alert: RedisErrorsDetected
+        expr: increase(ire_redis_errors_total[5m]) > 10
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Elevated Redis errors detected"

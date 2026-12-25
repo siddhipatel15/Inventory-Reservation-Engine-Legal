@@ -1,16 +1,15 @@
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: ire_postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-inventory_db}
       POSTGRES_USER: ${POSTGRES_USER:-inventory_user}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me}
-    ports:
-      - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    networks:
+      - internal
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-inventory_user} -d ${POSTGRES_DB:-inventory_db}"]
       interval: 5s
@@ -19,10 +18,12 @@ services:
 
   redis:
     image: redis:7-alpine
-    container_name: ire_redis
     restart: unless-stopped
-    ports:
-      - "6379:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    networks:
+      - internal
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -33,7 +34,6 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: ire_migrate
     env_file:
       - path: .env
         required: false
@@ -45,32 +45,23 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    networks:
+      - internal
     restart: "no"
 
-  api:
+  api-1:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: ire_api
     restart: unless-stopped
     env_file:
       - path: .env
         required: false
     environment:
-      APP_NAME: ${APP_NAME:-Inventory Reservation Engine}
-      APP_ENV: ${APP_ENV:-development}
-      APP_DEBUG: ${APP_DEBUG:-false}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://inventory_user:change_me@postgres:5432/inventory_db}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
-      RESERVATION_TTL_SECONDS: ${RESERVATION_TTL_SECONDS:-900}
-      EXPIRY_SCAN_INTERVAL_SECONDS: ${EXPIRY_SCAN_INTERVAL_SECONDS:-30}
-      EXPIRY_BATCH_SIZE: ${EXPIRY_BATCH_SIZE:-100}
-      DEFAULT_LANGUAGE: ${DEFAULT_LANGUAGE:-en}
-      SUPPORTED_LANGUAGES: ${SUPPORTED_LANGUAGES:-en,hi,gu}
-    ports:
-      - "${API_PORT:-8000}:8000"
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/1}
+      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/2}
     depends_on:
       postgres:
         condition: service_healthy
@@ -78,31 +69,68 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
-    healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)\""]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
+    networks:
+      - internal
+
+  api-2:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://inventory_user:change_me@postgres:5432/inventory_db}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/1}
+      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/2}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - internal
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    networks:
+      - internal
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - api-1
+      - api-2
+      - frontend
+    networks:
+      - internal
 
   celery-worker:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: ire_celery_worker
     restart: unless-stopped
     stop_grace_period: 30s
     env_file:
       - path: .env
         required: false
     environment:
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://inventory_user:change_me@postgres:5432/inventory_db}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
-      RESERVATION_TTL_SECONDS: ${RESERVATION_TTL_SECONDS:-900}
-      EXPIRY_SCAN_INTERVAL_SECONDS: ${EXPIRY_SCAN_INTERVAL_SECONDS:-30}
-      EXPIRY_BATCH_SIZE: ${EXPIRY_BATCH_SIZE:-100}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/1}
+      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/2}
     command: ["celery", "-A", "app.workers.celery_app:celery_app", "worker", "--loglevel=INFO", "--concurrency=2"]
     depends_on:
       postgres:
@@ -111,6 +139,8 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+    networks:
+      - internal
     healthcheck:
       test: ["CMD-SHELL", "celery -A app.workers.celery_app:celery_app inspect ping -d celery@$$HOSTNAME || exit 1"]
       interval: 30s
@@ -122,17 +152,15 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: ire_celery_beat
     restart: unless-stopped
     env_file:
       - path: .env
         required: false
     environment:
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://inventory_user:change_me@postgres:5432/inventory_db}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
-      EXPIRY_SCAN_INTERVAL_SECONDS: ${EXPIRY_SCAN_INTERVAL_SECONDS:-30}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/1}
+      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/2}
     command: ["celery", "-A", "app.workers.celery_app:celery_app", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
     healthcheck:
       disable: true
@@ -141,6 +169,69 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+    networks:
+      - internal
+
+  outbox-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://inventory_user:change_me@postgres:5432/inventory_db}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+    command: ["python", "-m", "app.workers.outbox_tasks"]
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - internal
+
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    restart: unless-stopped
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=15d"
+    ports:
+      - "127.0.0.1:9090:9090"
+    networks:
+      - internal
+
+  grafana:
+    image: grafana/grafana:11.5.2
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change_me_grafana}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - internal
 
 volumes:
   postgres_data:
+  redis_data:
+  grafana_data:
+
+networks:
+  internal:
+    driver: bridge

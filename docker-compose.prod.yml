@@ -1,0 +1,17 @@
+services:
+  api-1:
+    environment:
+      APP_ENV: production
+      APP_DEBUG: "false"
+      ENABLE_DOCS: "false"
+      COOKIE_SECURE: "true"
+  api-2:
+    environment:
+      APP_ENV: production
+      APP_DEBUG: "false"
+      ENABLE_DOCS: "false"
+      COOKIE_SECURE: "true"
+  nginx:
+    ports:
+      - "80:80"
+      - "443:443"
