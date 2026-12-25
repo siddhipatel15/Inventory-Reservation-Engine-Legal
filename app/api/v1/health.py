@@ -1,39 +1,29 @@
-"""Health and readiness probe endpoints."""
+"""Health, readiness, and restricted Prometheus metrics endpoints."""
 
 from __future__ import annotations
 
+import hmac
 from typing import Any
 
-import redis
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Header, Response, status
 from fastapi.responses import JSONResponse
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from app.core.config import Settings, get_settings
 from app.core.database import check_database_connection
 from app.core.dependencies import get_language
+from app.core.exceptions import PermissionDenied
+from app.core.redis_client import check_redis_connection
 from app.i18n.translator import translator
 from app.schemas.common import ApiResponse
 
 router = APIRouter(tags=["Health"])
 
 
-def _check_redis_connection(redis_url: str) -> bool:
-    client = None
-    try:
-        client = redis.Redis.from_url(redis_url, socket_connect_timeout=2, socket_timeout=2)
-        return bool(client.ping())
-    except Exception:
-        return False
-    finally:
-        if client is not None:
-            client.close()
-
-
 @router.get(
     "/health",
     response_model=ApiResponse[dict[str, str]],
     summary="Liveness check",
-    description="Indicates that the API process is running.",
 )
 def liveness(
     language: str = Depends(get_language),
@@ -51,7 +41,6 @@ def liveness(
     "/ready",
     response_model=ApiResponse[dict[str, Any]],
     summary="Readiness check",
-    description="Verifies connectivity to PostgreSQL and Redis.",
     responses={503: {"description": "One or more dependencies are unavailable."}},
 )
 def readiness(
@@ -59,33 +48,47 @@ def readiness(
     settings: Settings = Depends(get_settings),
 ) -> JSONResponse:
     db_ok = check_database_connection()
-    redis_ok = _check_redis_connection(settings.redis_url)
+    redis_ok = check_redis_connection(settings.redis_url)
     checks = {
         "database": "up" if db_ok else "down",
         "redis": "up" if redis_ok else "down",
     }
 
     if db_ok and redis_ok:
-        payload = {
-            "success": True,
-            "code": "SERVICE_READY",
-            "message": translator.translate("health.ready", language=language),
-            "data": {"status": "ready", "checks": checks},
-        }
         return JSONResponse(
             status_code=status.HTTP_200_OK,
-            content=payload,
+            content={
+                "success": True,
+                "code": "SERVICE_READY",
+                "message": translator.translate("health.ready", language=language),
+                "data": {"status": "ready", "checks": checks},
+            },
             headers={"Content-Language": language},
         )
 
-    payload = {
-        "success": False,
-        "code": "SERVICE_UNAVAILABLE",
-        "message": translator.translate("health.unavailable", language=language),
-        "details": {"checks": checks},
-    }
     return JSONResponse(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        content=payload,
+        content={
+            "success": False,
+            "code": "SERVICE_UNAVAILABLE",
+            "message": translator.translate("health.unavailable", language=language),
+            "details": {"checks": checks},
+        },
         headers={"Content-Language": language},
     )
+
+
+@router.get("/metrics", include_in_schema=False)
+def metrics(
+    x_metrics_key: str | None = Header(default=None, alias="X-Metrics-Key"),
+    settings: Settings = Depends(get_settings),
+) -> Response:
+    """Expose Prometheus metrics (restricted via METRICS_API_KEY in production)."""
+    if not settings.metrics_enabled:
+        raise PermissionDenied()
+    if settings.metrics_api_key:
+        if not x_metrics_key or not hmac.compare_digest(x_metrics_key, settings.metrics_api_key):
+            raise PermissionDenied()
+    elif settings.app_env.strip().lower() in {"prod", "production"}:
+        raise PermissionDenied()
+    return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)

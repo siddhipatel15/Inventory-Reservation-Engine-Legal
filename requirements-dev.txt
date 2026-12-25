@@ -3,3 +3,8 @@ pytest==8.3.5
 pytest-cov==6.0.0
 pytest-html==4.1.1
 ruff==0.9.9
+mypy==1.15.0
+types-redis==4.6.0.20241004
+bandit==1.8.3
+pip-audit==2.8.0
+locust==2.32.10

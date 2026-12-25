@@ -57,13 +57,34 @@ class ReservationRepository:
         )
         return self.db.execute(stmt).scalar_one_or_none()
 
+    def get_by_order_and_inventory(
+        self, order_id: uuid.UUID, inventory_id: uuid.UUID
+    ) -> Reservation | None:
+        stmt = (
+            select(Reservation)
+            .where(
+                Reservation.order_id == order_id,
+                Reservation.inventory_id == inventory_id,
+            )
+            .execution_options(populate_existing=True)
+        )
+        return self.db.execute(stmt).scalar_one_or_none()
+
     def get_by_order_id(self, order_id: uuid.UUID) -> Reservation | None:
         stmt = (
             select(Reservation)
             .where(Reservation.order_id == order_id)
             .execution_options(populate_existing=True)
         )
-        return self.db.execute(stmt).scalar_one_or_none()
+        return self.db.execute(stmt).scalars().first()
+
+    def list_by_order_id(self, order_id: uuid.UUID) -> list[Reservation]:
+        stmt = (
+            select(Reservation)
+            .where(Reservation.order_id == order_id)
+            .order_by(Reservation.created_at.asc())
+        )
+        return list(self.db.execute(stmt).scalars().all())
 
     def find_expired_candidate_ids(
         self,
@@ -91,14 +112,26 @@ class ReservationRepository:
         status: str | None = None,
         inventory_id: uuid.UUID | None = None,
         order_id: uuid.UUID | None = None,
+        created_by: uuid.UUID | None = None,
+        date_from: datetime | None = None,
+        date_to: datetime | None = None,
     ) -> tuple[list[Reservation], int]:
         filters = []
         if status:
-            filters.append(Reservation.status == status.strip().upper())
+            norm_status = status.strip().upper()
+            if norm_status == "PENDING":
+                norm_status = ReservationStatus.ACTIVE.value
+            filters.append(Reservation.status == norm_status)
         if inventory_id is not None:
             filters.append(Reservation.inventory_id == inventory_id)
         if order_id is not None:
             filters.append(Reservation.order_id == order_id)
+        if created_by is not None:
+            filters.append(Reservation.created_by == created_by)
+        if date_from is not None:
+            filters.append(Reservation.created_at >= date_from)
+        if date_to is not None:
+            filters.append(Reservation.created_at <= date_to)
 
         count_stmt = select(func.count(Reservation.id))
         items_stmt = select(Reservation)

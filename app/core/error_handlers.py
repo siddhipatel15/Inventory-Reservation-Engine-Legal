@@ -11,7 +11,7 @@ from sqlalchemy.exc import OperationalError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.exceptions import AppException
-from app.core.logging import get_logger
+from app.core.logging import get_logger, request_id_var
 from app.i18n.translator import translator
 
 logger = get_logger(__name__)
@@ -28,7 +28,12 @@ def _error_response(
     message: str,
     language: str,
     details: dict[str, Any] | None = None,
+    extra_headers: dict[str, str] | None = None,
 ) -> JSONResponse:
+    headers = {"Content-Language": language}
+    if extra_headers:
+        headers.update(extra_headers)
+    req_id = request_id_var.get()
     return JSONResponse(
         status_code=status_code,
         content={
@@ -36,8 +41,9 @@ def _error_response(
             "code": code,
             "message": message,
             "details": details or {},
+            "request_id": req_id,
         },
-        headers={"Content-Language": language},
+        headers=headers,
     )
 
 
@@ -54,6 +60,7 @@ def register_exception_handlers(app: FastAPI) -> None:
                 "operation": request.url.path,
                 "outcome": "rejected",
                 "error_code": exc.code,
+                "status_code": exc.status_code,
             },
         )
         return _error_response(
@@ -62,6 +69,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             message=message,
             language=lang,
             details=exc.details,
+            extra_headers=exc.headers,
         )
 
     @app.exception_handler(RequestValidationError)

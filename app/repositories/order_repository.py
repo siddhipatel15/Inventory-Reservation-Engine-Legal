@@ -46,12 +46,21 @@ class OrderRepository:
         page_size: int,
         status: str | None = None,
         employee_reference: str | None = None,
+        search: str | None = None,
+        created_by: uuid.UUID | None = None,
+        department: str | None = None,
     ) -> tuple[list[Order], int]:
         filters = []
         if status:
             filters.append(Order.status == status.strip().upper())
         if employee_reference:
             filters.append(Order.employee_reference == employee_reference.strip())
+        if search:
+            filters.append(Order.order_reference.ilike(f"%{search.strip()}%"))
+        if created_by is not None:
+            filters.append(Order.created_by == created_by)
+        if department:
+            filters.append(Order.department == department.strip())
 
         count_stmt = select(func.count(Order.id))
         items_stmt = select(Order)

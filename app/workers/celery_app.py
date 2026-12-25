@@ -13,7 +13,12 @@ configure_logging(settings.log_level)
 celery_app = Celery(
     "inventory_reservation_engine",
     broker=settings.celery_broker_url,
-    include=["app.workers.expiry_tasks"],
+    backend=settings.celery_result_backend,
+    include=[
+        "app.workers.expiry_tasks",
+        "app.workers.reconciliation_tasks",
+        "app.workers.outbox_tasks",
+    ],
 )
 
 celery_app.conf.update(
@@ -30,6 +35,18 @@ celery_app.conf.update(
         "release-expired-reservations-periodic": {
             "task": "release_expired_reservations",
             "schedule": float(settings.expiry_scan_interval_seconds),
-        }
+        },
+        "reconcile-inventory-periodic": {
+            "task": "reconcile_inventory_periodic",
+            "schedule": float(settings.reconciliation_interval_seconds),
+        },
+        "publish-outbox-events-periodic": {
+            "task": "publish_outbox_events",
+            "schedule": float(settings.outbox_poll_interval_seconds),
+        },
+        "purge-expired-idempotency-records": {
+            "task": "purge_expired_idempotency_records",
+            "schedule": 3600.0,
+        },
     },
 )

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Generator
 
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, create_engine, event, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import get_settings
@@ -14,7 +14,7 @@ def create_db_engine(database_url: str | None = None) -> Engine:
     """Create a configured SQLAlchemy engine using READ COMMITTED isolation."""
     settings = get_settings()
     url = database_url or settings.database_url
-    return create_engine(
+    engine = create_engine(
         url,
         pool_pre_ping=True,
         pool_size=settings.db_pool_size,
@@ -23,6 +23,21 @@ def create_db_engine(database_url: str | None = None) -> Engine:
         isolation_level="READ COMMITTED",
         future=True,
     )
+
+    if url.startswith("postgresql"):
+        lock_timeout_ms = int(settings.db_lock_timeout_ms)
+        statement_timeout_ms = int(settings.db_statement_timeout_ms)
+
+        @event.listens_for(engine, "connect")
+        def _set_pg_timeouts(dbapi_connection, _connection_record) -> None:
+            cursor = dbapi_connection.cursor()
+            try:
+                cursor.execute(f"SET lock_timeout = {lock_timeout_ms}")
+                cursor.execute(f"SET statement_timeout = {statement_timeout_ms}")
+            finally:
+                cursor.close()
+
+    return engine
 
 
 _engine: Engine | None = None

@@ -1,9 +1,10 @@
-"""Structured JSON logging with request ID propagation."""
+"""Structured JSON logging with request ID propagation and secret redaction."""
 
 from __future__ import annotations
 
 import json
 import logging
+import re
 import sys
 from contextvars import ContextVar
 from datetime import UTC, datetime
@@ -16,13 +17,28 @@ _EXTRA_FIELDS = (
     "inventory_id",
     "order_id",
     "reservation_id",
+    "user_id",
+    "actor_id",
     "outcome",
     "error_code",
     "processed_count",
     "released_count",
     "failed_count",
+    "published_count",
     "attempt",
+    "status_code",
+    "duration_ms",
 )
+
+_SENSITIVE_PATTERN = re.compile(
+    r"(?i)(authorization|password|secret|token|cookie|api[_-]?key|credential|dsn)"
+    r"(\s*[:=]\s*|\s+bearer\s+)([^\s,;\"'}]+)"
+)
+
+
+def redact_sensitive_text(text: str) -> str:
+    """Redact common credential/token patterns from free-form log messages."""
+    return _SENSITIVE_PATTERN.sub(r"\1\2[REDACTED]", text)
 
 
 class JsonLogFormatter(logging.Formatter):
@@ -33,7 +49,7 @@ class JsonLogFormatter(logging.Formatter):
             "timestamp": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
             "level": record.levelname,
             "logger": record.name,
-            "message": record.getMessage(),
+            "message": redact_sensitive_text(record.getMessage()),
             "request_id": request_id_var.get(),
         }
         for field in _EXTRA_FIELDS:
@@ -42,7 +58,7 @@ class JsonLogFormatter(logging.Formatter):
                 payload[field] = str(value) if not isinstance(value, int | float | bool) else value
 
         if record.exc_info:
-            payload["exception"] = self.formatException(record.exc_info)
+            payload["exception"] = redact_sensitive_text(self.formatException(record.exc_info))
 
         return json.dumps(payload, ensure_ascii=False)
 
@@ -57,7 +73,6 @@ def configure_logging(log_level: str = "INFO") -> None:
     root_logger.addHandler(handler)
     root_logger.setLevel(log_level.upper())
 
-    # Reduce noisy third-party loggers while preserving warnings/errors.
     logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
     logging.getLogger("sqlalchemy.engine").setLevel(logging.WARNING)
 
