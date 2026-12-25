@@ -1,61 +1,89 @@
 # Architecture Guide — Inventory Reservation Engine (Legal)
 
-## Layered Architecture
+## 1. Upgraded System Architecture
+
+The application is a **modular monolith** with horizontally scalable stateless FastAPI instances and separate background workers sharing PostgreSQL 16 (authoritative state) and Redis 7 (broker, cache, rate limiter, Pub/Sub).
 
 ```mermaid
 flowchart TD
-    Client["Client / Swagger UI / demo_concurrency.py"] --> ReqID["RequestIDMiddleware (X-Request-ID)"]
-    ReqID --> Lang["LanguageMiddleware (Accept-Language -> Content-Language)"]
-    Lang --> Routers["API Routers (app/api/v1)"]
-    Routers --> Schemas["Pydantic v2 Schemas (app/schemas)"]
-    Routers --> Services["Service Layer (app/services)"]
-    Services --> Repos["Repository Layer (app/repositories)"]
-    Repos --> ORM["SQLAlchemy 2.x Models (app/models)"]
-    ORM --> PG["PostgreSQL 16 (Authoritative Store)"]
+    U[Inventory Users] --> N[Nginx Reverse Proxy]
+    N --> F[React Frontend]
+    N --> A1[FastAPI Instance 1]
+    N --> A2[FastAPI Instance 2]
 
-    Beat["Celery Beat (Scheduler)"] --> Redis["Redis 7 (Message Broker)"]
-    Redis --> Worker["Celery Worker (app/workers)"]
-    Worker --> Services
+    A1 --> DB[(PostgreSQL 16)]
+    A2 --> DB
+    A1 --> R[(Redis 7)]
+    A2 --> R
 
-    I18n["Translator (app/i18n)"] -.-> Lang
-    I18n -.-> Routers
-    I18n -.-> Errors["Error Handlers (app/core/error_handlers.py)"]
+    B[Celery Beat] --> R
+    R --> W[Celery Workers]
+    W --> DB
+
+    O[Transactional Outbox Worker] --> DB
+    O --> R
+    R --> E[SSE Real-time Events]
+    E --> F
+
+    P[Prometheus] --> A1
+    P --> A2
+    P --> W
+    G[Grafana] --> P
+
+    CI[GitHub Actions] -. Build and Deploy .-> N
 ```
 
-## Module Responsibilities
+## 2. Module Responsibilities
 
 | Package | Responsibility |
 |---|---|
-| `app/main.py` | FastAPI app factory, OpenAPI metadata, middleware, router mounting |
-| `app/core/` | Settings validation, SQLAlchemy engine/session lifecycle, typed exceptions, error handlers, structured JSON logging, DI providers |
-| `app/middleware/` | Correlation `X-Request-ID` propagation and `Accept-Language` negotiation |
-| `app/i18n/` | UTF-8 locale catalogs (`en`, `hi`, `gu`) and centralized translator |
-| `app/models/` | Declarative ORM models, enums, check/unique/FK constraints, indexes |
-| `app/schemas/` | Request/response Pydantic v2 validation and serialization contracts |
-| `app/repositories/` | Pure SQLAlchemy queries including `with_for_update()` locking helpers |
-| `app/services/` | Transactional business workflows, lock ordering, idempotency, retry policy |
-| `app/api/v1/` | Sync FastAPI route handlers translating domain outputs into `ApiResponse` envelopes |
-| `app/workers/` | Celery app, Beat periodic schedule, and `release_expired_reservations` task |
-| `alembic/` | Authoritative schema migrations |
-| `scripts/` | Idempotent seed script and live HTTP concurrency demonstration |
+| `app/main.py` | FastAPI app factory, OpenAPI config, CORS, middleware stack, metrics & router mounting |
+| `app/core/` | Pydantic Settings validation, SQLAlchemy engine/pool/timeouts, Redis client, typed exceptions, centralized error handlers, structured JSON logging with secret redaction |
+| `app/security/` | Argon2id password hashing, PyJWT access/refresh tokens, RBAC policy & ownership helpers, Redis Lua atomic rate limiter |
+| `app/middleware/` | `RequestIDMiddleware`, `LanguageMiddleware`, `SecurityHeadersMiddleware`, `BodySizeLimitMiddleware`, `MetricsMiddleware` |
+| `app/monitoring/` | Low-cardinality Prometheus counters, histograms, gauges, multiprocess registry support |
+| `app/i18n/` | UTF-8 locale catalogs (`en`, `hi`, `gu`), `Accept-Language` & user-preference negotiation |
+| `app/models/` | SQLAlchemy 2.x models with PostgreSQL `CHECK`, `UNIQUE`, `FK`, composite & partial indexes |
+| `app/schemas/` | Strict Pydantic v2 input/output contracts |
+| `app/repositories/` | Pure SQLAlchemy data access and `SELECT ... FOR UPDATE` helpers |
+| `app/services/` | Transactional domain workflows: inventory, reservation, bulk, order, idempotency, reconciliation, notification, analytics, outbox, audit, cache |
+| `app/api/v1/` | Sync REST routers + authenticated SSE `/events` endpoint + `/metrics` |
+| `app/workers/` | Celery app, Beat schedule, expiry task, reconciliation task, outbox publisher task, notification cleanup |
+| `frontend/` | React + TypeScript + Vite + Tailwind CSS + Recharts + TanStack Query + i18next dashboard |
+| `nginx/` | Reverse proxy, upstream load balancing (`api-1`, `api-2`), SSE proxy config, security headers |
+| `monitoring/` | Prometheus scrape/alert configs, provisioned Grafana datasources & dashboards |
 
-## Concurrency & Lock Ordering
+## 3. Data Flow Principles
 
-Every multi-row transaction locks rows strictly in this order to prevent lock-inversion deadlocks:
+1. **PostgreSQL is authoritative.** Redis cache, Pub/Sub, and frontend state never approve stock mutations.
+2. **Same-transaction reliability.** Every stock mutation commits the inventory update, reservation change, `inventory_transactions` ledger row, `idempotency_records` entry, `audit_logs` record, and `outbox_events` row atomically.
+3. **Outbox publishes asynchronously.** The outbox worker polls unpublished events using `FOR UPDATE SKIP LOCKED`, publishes to Redis Pub/Sub (at-least-once delivery), and updates `published_at`.
+4. **Real-time recovery.** The React dashboard consumes SSE updates as invalidation hints and refetches authoritative state via TanStack Query upon reconnect.
 
-```text
-Inventory -> Order -> Reservation
-```
+## 4. Connection Budget Calculation (Planning Scenario)
 
-When confirming, cancelling, or expiring by `reservation_id`:
-1. Read immutable `(inventory_id, order_id)` without locking.
-2. Lock `inventory` (`FOR UPDATE`), then `order` (`FOR UPDATE`), then `reservation` (`FOR UPDATE`).
-3. Re-read with `populate_existing=True` and validate `status` and `expires_at` before mutating rows.
+Assuming `DB_POOL_SIZE=10`, `DB_MAX_OVERFLOW=5` (max 15 connections per process):
 
-PostgreSQL runs at `READ COMMITTED`, ensuring locked reads always observe the most recently committed row state.
+| Component | Instances | Max Connections / Instance | Total Max |
+|---|---:|---:|---:|
+| FastAPI (`api-1`, `api-2`) | 2 | 15 | 30 |
+| Celery Worker (`concurrency=2`) | 1 | 10 | 10 |
+| Outbox Worker | 1 | 5 | 5 |
+| Alembic Migrate (ephemeral) | 1 | 2 | 2 |
+| Monitoring / Admin reserve | — | — | 13 |
+| **Total planned ceiling** | | | **60** |
 
-## Automatic Expiration Strategy
+PostgreSQL default `max_connections = 100`, leaving 40 connections of headroom. Note: planning assumptions are estimates (not measured benchmarks).
 
-- **Logical deadline enforcement:** API confirmation and cancellation verify `expires_at <= utc_now()` under locks. If overdue, expiration is committed **before** returning `409 RESERVATION_EXPIRED`.
-- **Background reclamation:** Celery Beat enqueues `release_expired_reservations` every `EXPIRY_SCAN_INTERVAL_SECONDS` (default `30` s).
-- **Batch safety:** The task fetches up to `EXPIRY_BATCH_SIZE` overdue candidate IDs without locking, then expires each candidate in its own isolated SQLAlchemy session/transaction so one failed row never rolls back other releases.
+## 5. Additional Diagrams
+
+See [`docs/diagrams/`](diagrams/):
+- [`er_diagram.md`](diagrams/er_diagram.md)
+- [`reservation_sequence.md`](diagrams/reservation_sequence.md)
+- [`concurrent_reservation_flow.md`](diagrams/concurrent_reservation_flow.md)
+- [`reservation_state_machine.md`](diagrams/reservation_state_machine.md)
+- [`expiry_workflow.md`](diagrams/expiry_workflow.md)
+- [`auth_authorization_flow.md`](diagrams/auth_authorization_flow.md)
+- [`idempotency_workflow.md`](diagrams/idempotency_workflow.md)
+- [`outbox_workflow.md`](diagrams/outbox_workflow.md)
+- [`deployment_monitoring.md`](diagrams/deployment_monitoring.md)
