@@ -25,6 +25,11 @@ router = APIRouter(tags=["Health"])
     response_model=ApiResponse[dict[str, str]],
     summary="Liveness check",
 )
+@router.get(
+    "/health/live",
+    response_model=ApiResponse[dict[str, str]],
+    summary="Liveness check (Kubernetes/V3 alias)",
+)
 def liveness(
     language: str = Depends(get_language),
     settings: Settings = Depends(get_settings),
@@ -41,6 +46,12 @@ def liveness(
     "/ready",
     response_model=ApiResponse[dict[str, Any]],
     summary="Readiness check",
+    responses={503: {"description": "One or more dependencies are unavailable."}},
+)
+@router.get(
+    "/health/ready",
+    response_model=ApiResponse[dict[str, Any]],
+    summary="Readiness check (Kubernetes/V3 alias)",
     responses={503: {"description": "One or more dependencies are unavailable."}},
 )
 def readiness(

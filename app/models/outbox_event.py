@@ -40,3 +40,11 @@ class OutboxEvent(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         server_default=text("now()"),
     )
     last_error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    event_schema_version: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="1.0", server_default="1.0"
+    )
+    correlation_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    processing_status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="PENDING", server_default="PENDING"
+    )
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

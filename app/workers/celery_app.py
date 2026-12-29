@@ -18,6 +18,7 @@ celery_app = Celery(
         "app.workers.expiry_tasks",
         "app.workers.reconciliation_tasks",
         "app.workers.outbox_tasks",
+        "app.workers.v3_tasks",
     ],
 )
 
@@ -47,6 +48,10 @@ celery_app.conf.update(
         "purge-expired-idempotency-records": {
             "task": "purge_expired_idempotency_records",
             "schedule": 3600.0,
+        },
+        "expire-waitlist-offers-periodic": {
+            "task": "expire_waitlist_offers",
+            "schedule": 60.0,
         },
     },
 )
