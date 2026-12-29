@@ -36,6 +36,15 @@ import {
   SmartReorderPage,
   SystemHealthPage,
 } from "./pages/v3/IntelligenceAndAdmin";
+import {
+  AssetsPage,
+  BudgetsPage,
+  IntegrationsPage,
+  OfflineSyncPage,
+  ReturnsPage,
+  SecurityOpsV4Page,
+} from "./pages/v4/EnterpriseV4";
+import { IntelligenceV4Page, WorkflowsV4Page } from "./pages/v4/IntelligenceV4";
 
 const ProtectedRoute: React.FC<{ roles?: UserRole[]; children: React.ReactNode }> = ({
   roles,
@@ -88,6 +97,14 @@ export default function App() {
         <Route path="assistant" element={<AiAssistantPage />} />
         <Route path="reports" element={<ReportsPage />} />
         <Route path="system-health" element={<SystemHealthPage />} />
+        <Route path="budgets" element={<BudgetsPage />} />
+        <Route path="assets" element={<AssetsPage />} />
+        <Route path="returns" element={<ReturnsPage />} />
+        <Route path="offline-sync" element={<OfflineSyncPage />} />
+        <Route path="intelligence-v4" element={<IntelligenceV4Page />} />
+        <Route path="workflows" element={<WorkflowsV4Page />} />
+        <Route path="integrations" element={<IntegrationsPage />} />
+        <Route path="security-v4" element={<SecurityOpsV4Page />} />
         <Route path="products" element={<ProductsPage />} />
         <Route
           path="categories"

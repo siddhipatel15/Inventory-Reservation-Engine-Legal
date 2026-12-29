@@ -62,6 +62,14 @@ const NAV_ITEMS: NavItem[] = [
   { to: "/audit-logs", labelKey: "nav.auditLogs", icon: ShieldCheck, roles: ["SUPER_ADMIN", "ADMIN", "AUDITOR"] },
   { to: "/users", labelKey: "nav.users", icon: Users, roles: ["SUPER_ADMIN", "ADMIN"] },
   { to: "/system-health", labelKey: "v3.systemHealth", icon: ShieldCheck, roles: ["SUPER_ADMIN", "ADMIN"] },
+  { to: "/budgets", labelKey: "v4.budgets", icon: Scale, roles: ["SUPER_ADMIN", "ADMIN", "PROCUREMENT_MANAGER", "BRANCH_MANAGER"] },
+  { to: "/assets", labelKey: "v4.assets", icon: Package },
+  { to: "/returns", labelKey: "v4.returns", icon: Truck },
+  { to: "/offline-sync", labelKey: "v4.offlineSync", icon: Clock },
+  { to: "/intelligence-v4", labelKey: "v4.digitalTwin", icon: BarChart3, roles: ["SUPER_ADMIN", "ADMIN", "INVENTORY_MANAGER", "BRANCH_MANAGER"] },
+  { to: "/workflows", labelKey: "v4.workflows", icon: FolderKanban, roles: ["SUPER_ADMIN", "ADMIN"] },
+  { to: "/integrations", labelKey: "v4.integrations", icon: Globe, roles: ["SUPER_ADMIN", "ADMIN"] },
+  { to: "/security-v4", labelKey: "v4.auditIntegrity", icon: ShieldCheck, roles: ["SUPER_ADMIN", "ADMIN", "AUDITOR"] },
   { to: "/settings", labelKey: "nav.settings", icon: Settings },
 ];
 

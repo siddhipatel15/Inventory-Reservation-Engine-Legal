@@ -1,5 +1,15 @@
 # Changelog
 
+## [4.0.0] — Branch `feature/v4-intelligence-platform`
+### Added
+- Additive Alembic migration `0004_v4_intelligence_platform.py` and 22 ORM entities (`app/models/v4_enterprise.py`).
+- Departmental budgets (`Decimal` + `SELECT ... FOR UPDATE`), serialized asset lifecycle management, return inspection with damaged-stock quarantine, and offline-first sync queue (`frontend/src/offline/queue.ts`, `app/services/sync_service.py`).
+- Advisory intelligence layer: Z-score/IQR anomaly detection, heuristic stockout risk (`is_calibrated_probability=False`), safety-stock-protecting warehouse allocation, supplier risk with insufficient-data guard (`< 3` orders), and isolated seeded what-if simulator.
+- Safe declarative workflow automation engine with allowlisted triggers/operators/actions and DFS cycle detection (zero arbitrary code/SQL execution).
+- Scoped API keys (SHA-256 hashed, shown once), HMAC-SHA256 signed SSRF-safe webhooks, RFC 6238 TOTP MFA with replay protection and recovery codes, session revocation, tamper-evident SHA-256 audit hash chaining, backup records, and circuit breakers.
+- New V4 API routers (`v4_enterprise.py`, `v4_intelligence.py`, `v4_security_ops.py`), V4 React pages (`EnterpriseV4.tsx`, `IntelligenceV4.tsx`), `tests/v4/test_v4_engines.py`, and exact `en`/`hi`/`gu` localization parity (160 backend / 251 frontend keys).
+- V4 AI evaluation, limitations, model monitoring, disaster recovery, scalability, capacity, retrospective, and release notes documentation.
+
 ## [3.0.0] — Branch `feature/v3-enterprise-platform`
 ### Added
 - Non-destructive Alembic migration `0003_v3_enterprise_schema.py` with default `HQ` branch & `WH-MAIN` warehouse backfill.

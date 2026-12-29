@@ -25,6 +25,9 @@ from app.api.v1 import (
     system,
     transfers,
     users,
+    v4_enterprise,
+    v4_intelligence,
+    v4_security_ops,
     waitlist,
     warehouses,
     ws,
@@ -54,5 +57,8 @@ api_router.include_router(notifications.router)
 api_router.include_router(audit_logs.router)
 api_router.include_router(events.router)
 api_router.include_router(ws.router)
+api_router.include_router(v4_enterprise.router)
+api_router.include_router(v4_intelligence.router)
+api_router.include_router(v4_security_ops.router)
 api_router.include_router(system.router)
 api_router.include_router(health.router, include_in_schema=False)

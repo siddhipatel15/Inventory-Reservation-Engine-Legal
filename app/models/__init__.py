@@ -44,6 +44,30 @@ from app.models.outbox_event import OutboxEvent
 from app.models.reservation import Reservation
 from app.models.supplier import Supplier
 from app.models.user import RefreshToken, User
+from app.models.v4_enterprise import (
+    Asset,
+    AssetStateHistory,
+    AuditIntegrityRecord,
+    BackupRecord,
+    Budget,
+    BudgetTransaction,
+    CostCenter,
+    Department,
+    InventoryAnomaly,
+    MfaCredential,
+    MfaRecoveryCode,
+    ReportSchedule,
+    ReportTemplate,
+    ReturnRequest,
+    ScopedApiKey,
+    SimulationRun,
+    SyncOperation,
+    UserSession,
+    WebhookDelivery,
+    WebhookEndpoint,
+    WorkflowDefinition,
+    WorkflowExecution,
+)
 
 __all__ = [
     "AiConversationMessage",

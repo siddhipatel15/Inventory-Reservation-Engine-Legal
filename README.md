@@ -1,8 +1,15 @@
-# Inventory Reservation Engine — Legal (v2.0)
+# Inventory Reservation Engine — Legal (v4.0)
 
-A production-oriented, concurrency-safe inventory reservation and management platform for a mid-size corporate law firm, built with **FastAPI, SQLAlchemy 2.x, PostgreSQL 16, Alembic, Redis 7, Celery, Celery Beat, React, TypeScript, Vite, Tailwind CSS, Nginx, Prometheus, and Grafana**.
+A production-oriented, concurrency-safe enterprise inventory reservation, intelligence, automation, and resilience platform for a mid-size corporate law firm, built with **FastAPI, SQLAlchemy 2.x, PostgreSQL 16, Alembic, Redis 7, Celery, Celery Beat, React, TypeScript, Vite, Tailwind CSS, Nginx, Prometheus, and Grafana**.
 
-Upgrades the baseline internship project (`e72a979`) non-destructively on branch `feature/inventory-engine-upgrade` while preserving all original requirements, PostgreSQL row-level locking guarantees, automatic reservation expiry, and **English (`en`), Hindi (`hi`), and Gujarati (`gu`)** localization.
+Upgrades the baseline internship project (`e72a979`) incrementally through V2.0, V3.0, and **V4.0** (branch `feature/v4-intelligence-platform`) while preserving all original requirements, PostgreSQL row-level locking guarantees, automatic reservation expiry, and **English (`en`), Hindi (`hi`), and Gujarati (`gu`)** localization.
+
+## V4.0 Enterprise Additions
+
+- **Budgets, Assets, Returns & Offline Sync (`app/api/v1/v4_enterprise.py`):** `Decimal` departmental budgets with `SELECT ... FOR UPDATE` overspend protection, serialized asset lifecycle state machine, return inspection with damaged-stock quarantine, and user-scoped IndexedDB offline draft queue (`frontend/src/offline/queue.ts`) with optimistic version conflict reporting.
+- **Advisory Intelligence & Simulation (`app/api/v1/v4_intelligence.py`):** Explainable Z-score/IQR anomaly detection, heuristic stockout risk (`is_calibrated_probability=False`), safety-stock-protecting warehouse allocation, supplier risk with insufficient-data guard (`< 3` orders), isolated seeded what-if simulator, and declarative allowlisted workflow automation with DFS cycle detection.
+- **Security, Integrations & Resilience (`app/api/v1/v4_security_ops.py`):** SHA-256 hashed scoped API keys (shown once), HMAC-SHA256 signed SSRF-safe webhooks, RFC 6238 TOTP MFA with replay guard and recovery codes, active session revocation, tamper-evident SHA-256 audit hash chaining, backup records, and circuit breakers.
+- **Documentation & Verification:** See [V4_RELEASE_NOTES.md](docs/V4_RELEASE_NOTES.md), [V4_REQUIREMENTS_MATRIX.md](docs/V4_REQUIREMENTS_MATRIX.md), [AI_EVALUATION_REPORT.md](docs/AI_EVALUATION_REPORT.md), [AI_LIMITATIONS.md](docs/AI_LIMITATIONS.md), [DISASTER_RECOVERY.md](docs/DISASTER_RECOVERY.md), and [RETROSPECTIVE.md](docs/RETROSPECTIVE.md).
 
 ---
 
