@@ -1,5 +1,16 @@
 # Changelog
 
+## [3.0.0] — Branch `feature/v3-enterprise-platform`
+### Added
+- Non-destructive Alembic migration `0003_v3_enterprise_schema.py` with default `HQ` branch & `WH-MAIN` warehouse backfill.
+- Multi-warehouse stock accounting (`warehouse_inventory`, `inventory_movements`, `stock_count_sessions`), inter-warehouse transfers, suppliers/products, purchase orders (`Decimal` math) + idempotent goods receipts + PDF export.
+- Priority+aging reservation waitlist, configurable approval workflows with separation of duties, and 9-role RBAC preserving V2 roles.
+- Enhanced transactional outbox relay (leases, `processed_events`, `dead_letter_events`, replay) and authenticated WebSocket notifications (`/api/v1/ws/notifications`).
+- AI demand forecasting pipeline (chronological MAE/RMSE/WAPE backtest), smart reorder point engine, and read-only permission-scoped Gemini AI assistant with prompt-injection guardrails and local fallback.
+- Code 128 barcode / QR / PDF label generation and formula-safe CSV/Excel/PDF enterprise reports.
+- 12 new multilingual React V3 pages with exact `en`/`hi`/`gu` locale parity.
+- V3 unit, AI, integration, and concurrency test suites plus V3 architecture & evaluation docs.
+
 ## [2.0.0] — Upgrade Branch (`feature/inventory-engine-upgrade`)
 ### Added
 - Non-destructive Alembic migration `0002_upgrade_platform_schema` (users, refresh tokens, categories, suppliers, order items, inventory transactions, durable idempotency records, notifications, audit logs, transactional outbox).
