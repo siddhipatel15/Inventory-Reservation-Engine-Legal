@@ -20,6 +20,22 @@ import SettingsPage from "./pages/Settings";
 import SuppliersPage from "./pages/Suppliers";
 import TransactionsPage from "./pages/Transactions";
 import UsersPage from "./pages/Users";
+import {
+  ApprovalsPage,
+  PurchaseOrdersPage,
+  ReconciliationPage,
+  TransfersPage,
+  WaitlistPage,
+  WarehousesPage,
+} from "./pages/v3/EnterpriseOps";
+import {
+  AiAssistantPage,
+  AiForecastingPage,
+  BarcodeScannerPage,
+  ReportsPage,
+  SmartReorderPage,
+  SystemHealthPage,
+} from "./pages/v3/IntelligenceAndAdmin";
 
 const ProtectedRoute: React.FC<{ roles?: UserRole[]; children: React.ReactNode }> = ({
   roles,
@@ -60,6 +76,18 @@ export default function App() {
       >
         <Route index element={<DashboardPage />} />
         <Route path="inventory" element={<InventoryPage />} />
+        <Route path="warehouses" element={<WarehousesPage />} />
+        <Route path="waitlist" element={<WaitlistPage />} />
+        <Route path="transfers" element={<TransfersPage />} />
+        <Route path="purchase-orders" element={<PurchaseOrdersPage />} />
+        <Route path="approvals" element={<ApprovalsPage />} />
+        <Route path="reconciliation" element={<ReconciliationPage />} />
+        <Route path="barcodes" element={<BarcodeScannerPage />} />
+        <Route path="forecasting" element={<AiForecastingPage />} />
+        <Route path="reorder" element={<SmartReorderPage />} />
+        <Route path="assistant" element={<AiAssistantPage />} />
+        <Route path="reports" element={<ReportsPage />} />
+        <Route path="system-health" element={<SystemHealthPage />} />
         <Route path="products" element={<ProductsPage />} />
         <Route
           path="categories"

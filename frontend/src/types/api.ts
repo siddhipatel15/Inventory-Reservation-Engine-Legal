@@ -1,4 +1,13 @@
-export type UserRole = "ADMIN" | "INVENTORY_MANAGER" | "STAFF";
+export type UserRole =
+  | "SUPER_ADMIN"
+  | "ADMIN"
+  | "BRANCH_MANAGER"
+  | "WAREHOUSE_MANAGER"
+  | "PROCUREMENT_MANAGER"
+  | "INVENTORY_MANAGER"
+  | "INVENTORY_STAFF"
+  | "AUDITOR"
+  | "STAFF";
 
 export interface ApiResponse<T> {
   success: boolean;
